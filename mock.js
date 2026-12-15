@@ -20,13 +20,28 @@
   };
 
   let SECTIONS = [], RANK = {};
-  const D = { row: [], rk: new Map(), grp: [], set: {}, banner: [], n: { row: 0, grp: 0, banner: 0 } };
+  const D = { row: [], rk: new Map(), ex: new Map(), grp: [], set: {}, banner: [], n: { row: 0, grp: 0, banner: 0 } };
   const ranksOf = id => D.rk.get(id) || D.rk.set(id, new Map()).get(id);
+  const EXTRA = ['visitor', 'blog', 'save', 'volume', 'total'];  // 날마다 읽은 리뷰수·업체수 같은 덤 칸 (플레이스 순위)
+  const exOf = id => D.ex.get(id) || D.ex.set(id, new Map()).get(id);
+
+  // 플레이스 주소 → 업체 번호 주소 (app/naver.py place_url과 같은 규칙)
+  const placeId = s => {
+    s = String(s || '').trim();
+    if (/^\d{5,}$/.test(s)) return s;
+    let u; try { u = new URL(s.includes('://') ? s : '//' + s, 'https://x.invalid'); } catch { return ''; }
+    if (!/(^|\.)(place|map)\.naver\.com$/.test(u.hostname)) return '';
+    let p = u.pathname; try { p = decodeURIComponent(p); } catch { /* 깨진 주소는 있는 그대로 */ }
+    const m = p.match(/\/(\d{5,})(?:\/|$)/);
+    return m ? m[1] : '';
+  };
+  const FIX_URL = { place: s => { const i = placeId(s); return i ? `https://m.place.naver.com/place/${i}` : ''; } };
 
   const load = j => {
     SECTIONS = j.sections; RANK = j.rank;
     D.row = j.rows.map(r => ({ ...r, created: ago(r.created), deleted: null }));
     for (const [id, off, rank, area, title] of j.ranks) { const day = ago(off); ranksOf(id).set(day, { day, rank, area, title, at: day + 'T09:00' }); }
+    for (const [id, off, ...v] of j.extras || []) exOf(id).set(ago(off), Object.fromEntries(EXTRA.map((k, i) => [k, v[i]])));
     D.grp = j.groups; D.set = j.settings; D.banner = j.banners;
     for (const k of ['row', 'grp', 'banner']) D.n[k] = Math.max(0, ...D[k].map(x => x.id));
   };
@@ -41,20 +56,27 @@
     return rs.map(r => {
       const all = [...ranksOf(r.id).values()].sort((a, b) => a.day < b.day ? -1 : 1);
       const hs = all.filter(h => h.day >= since), last = hs[hs.length - 1] || {}, first = all.find(h => h.rank > 0);
-      return { ...shape(r), hist: Object.fromEntries(hs.map(h => [h.day, h.rank])), area: last.area || '', title: last.title || '', at: last.at || '', first: first ? [first.day, first.rank] : null };
+      const out = { ...shape(r), hist: Object.fromEntries(hs.map(h => [h.day, h.rank])), area: last.area || '', title: last.title || '', at: last.at || '', first: first ? [first.day, first.rank] : null };
+      if (RANK[r.menu]?.extra) {  // db.py _with_hist와 같다: 날짜별 덤 칸, 순위 밖인 날에도 마지막으로 본 업체 이름 남기기
+        out.ex = Object.fromEntries([...exOf(r.id)].filter(([d]) => d >= since).sort(([a], [b]) => a < b ? -1 : 1).map(([d, v]) => [d, { ...v }]));
+        const seen = [...all].reverse().find(h => h.title);
+        if (!out.title && seen) { out.area = seen.area; out.title = seen.title; }
+      }
+      return out;
     });
   };
   const S = {
     add(menu, items) {
       if (!RANK[menu]) say('없는 메뉴입니다');
-      const out = { added: 0, same: 0, empty: 0, ids: [] };
+      const out = { added: 0, same: 0, empty: 0, bad: 0, ids: [] };
       const ords = D.row.filter(r => r.menu === menu).map(r => r.ord);
       const base = (ords.length ? Math.min(...ords) : 0) - items.length;
       items.forEach((it, n) => {
         const kw = String(it.kw || '').split(/\s+/).filter(Boolean).join(' ').slice(0, 100);
-        const url = String(it.url || '').trim().slice(0, 500);
+        let url = String(it.url || '').trim().slice(0, 500);
         const dev = it.dev || (RANK[menu].dev ? 'PC' : '');
         if (!kw || !url) { out.empty++; return; }
+        if (FIX_URL[menu]) { url = FIX_URL[menu](url); if (!url) { out.bad++; return; } }
         if (D.row.some(r => live(r) && r.menu === menu && r.kw === kw && r.url === url && r.dev === dev)) { out.same++; return; }
         const id = ++D.n.row;
         D.row.push({ id, menu, kw, url, dev, grp: grpOk(menu, it.grp), memo: String(it.memo || '').slice(0, 300), hi: '', ord: base + n, created: today(), deleted: null });
@@ -77,7 +99,7 @@
     reorder(menu, ids) { ids.forEach((i, n) => { const r = D.row.find(x => x.id === toInt(i) && x.menu === menu); if (r) r.ord = n; }); },
     del(ids) { for (const i of ids) { const r = D.row.find(x => x.id === toInt(i)); if (r && !r.deleted) r.deleted = today(); } },
     restore(ids) { for (const i of ids) { const r = D.row.find(x => x.id === toInt(i)); if (r) r.deleted = null; } },
-    purge(ids) { for (const i of ids) { const k = D.row.findIndex(x => x.id === toInt(i) && x.deleted); if (k >= 0) { D.rk.delete(D.row[k].id); D.row.splice(k, 1); } } },
+    purge(ids) { for (const i of ids) { const k = D.row.findIndex(x => x.id === toInt(i) && x.deleted); if (k >= 0) { D.rk.delete(D.row[k].id); D.ex.delete(D.row[k].id); D.row.splice(k, 1); } } },
     trash: () => D.row.filter(r => r.deleted).sort((a, b) => (a.deleted < b.deleted ? 1 : a.deleted > b.deleted ? -1 : b.id - a.id)).map(r => ({ id: r.id, menu: r.menu, kw: r.kw, url: r.url, dev: r.dev, deleted: r.deleted })),
     putRank(id, rank, day) {
       day = day || today(); isDay(day); rank = toInt(rank);
@@ -132,7 +154,7 @@
   };
 
   // ── 서버 (server.py와 같은 주소) ─────────────
-  const check = () => ({ on: false, note: '구경용 화면이라 자동 확인은 꺼져 있습니다', left: 0, now: '', busy: [], can: [] });
+  const check = () => ({ on: false, note: '구경용 화면이라 자동 확인은 꺼져 있습니다', left: 0, now: '', busy: [], can: [], volume: true, demo: true });
   const need = (o, k) => { if (o[k] === undefined) throw TypeError(); return o[k]; };
   const A = {
     g_boot: () => {

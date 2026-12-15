@@ -75,8 +75,12 @@ ${Object.entries(SLOT).map(([s, [t, d]]) => { const my = B.map((b, i) => [b, i])
 // ── 설정 ──
 const settings = async v => {
   const c = await api('check');
+  const vol = c.demo ? '구경용 화면의 월 검색량 숫자는 지어낸 것입니다. 실제 순위판에서는 검색광고 키가 있어야 채워집니다'
+    : c.volume ? '검색광고 키가 있어 자동 확인 때 함께 채웁니다. 처음이라면 순위판 폴더의 <b>검색광고 키 확인.bat</b>을 더블클릭해 키가 맞는지 한 번 확인해 보세요'
+    : '검색광고 키가 아직 없어 비워 둡니다. 순위판 폴더의 <b>검색광고_키.txt</b>를 메모장으로 열어 세 칸(고객번호·액세스라이선스·비밀키)을 적고 저장하면 됩니다. 순위판을 다시 켤 필요는 없고, 키는 이 컴퓨터에서 네이버 검색광고로만 보내집니다. 맞게 적었는지는 <b>검색광고 키 확인.bat</b>을 더블클릭하면 한 번만 확인해 주며, 자동 확인을 켜지 않아도 됩니다';
   v.innerHTML = `<main class="wrap plain" style="max-width:820px"><h1>설정</h1>
-<section class="slot"><h2>매일 자동 확인</h2><p>파워링크와 통검 노출 순위를 하루 한 번 대신 봅니다. 네이버 검색은 자동 접속을 하지 말라고 안내하고 있어 막힐 수 있고, 막히면 저절로 꺼집니다${c.note ? `<br><b>${E(c.note)}</b>` : ''}</p><label class="ckl"><input type="checkbox" data-ch="auto" ${c.on ? 'checked' : ''}>자동 확인 켜기</label></section>
+<section class="slot"><h2>매일 자동 확인</h2><p>파워링크, 통검 노출, 블로그·카페·지식인·인플루언서·클립, 플레이스(통합검색 안 1~5위) 순위를 하루 한 번 대신 봅니다. 네이버 검색은 자동 접속을 하지 말라고 안내하고 있어 막힐 수 있고, 막히면 저절로 꺼집니다${c.note ? `<br><b>${E(c.note)}</b>` : ''}</p><label class="ckl"><input type="checkbox" data-ch="auto" ${c.on ? 'checked' : ''}>자동 확인 켜기</label></section>
+<section class="slot"><h2>월 검색량</h2><p>플레이스 순위의 월 검색량은 네이버 검색광고 API로 읽습니다. ${vol}</p></section>
 <section class="slot"><h2>워터마크 글자</h2><p>캡쳐할 때 뒤에 옅게 깔리는 글자입니다</p><label><input data-ch="wmt" maxlength="30" value="${E(S.ui.wm || '순위판')}" aria-label="워터마크 글자"></label></section>
 <section class="slot"><h2>화면 밝기</h2><label><select data-ch="theme" aria-label="화면 밝기">${[['', '컴퓨터 설정대로'], ['light', '밝게'], ['dark', '어둡게']].map(([k, t]) => `<option value="${k}" ${(S.ui.theme || '') === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label></section></main>`;
   onCh({

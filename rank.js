@@ -1,4 +1,4 @@
-// 순위 체크 11개가 같이 쓰는 순위표
+// 순위 체크 12개가 같이 쓰는 순위표
 import { $, $$, E, S, api, post, up, on, onCh, dlg, toast, uiM, getM, ui, days, md, spark } from './core.js';
 
 const N = 90, HI = { gray: ['#7b857d', '그레이'], red: ['#e5352b', '레드'], blue: ['#2d6bea', '블루'], green: ['#14b455', '그린'], yellow: ['#e2b100', '옐로우'], purple: ['#8a4fd6', '퍼플'], orange: ['#f07b1a', '오렌지'], pink: ['#e84f97', '핑크'], cyan: ['#12aebf', '시안'] };
@@ -38,7 +38,25 @@ const shown = () => {
   return a;
 };
 const per = () => +getM('per', 50);
-const cols = () => Object.keys(COLS).filter(c => getM('cols', COL0).includes(c));
+
+// ── 리뷰수·업체수 같은 덤 칸 (플레이스 순위처럼 메뉴에 extra가 켜진 곳만) ──
+const fmt = v => Number(v).toLocaleString('ko-KR');
+const XF = { visit: ['visitor', fmt, '방문자 리뷰'], blog: ['blog', fmt, '블로그 리뷰'], save: ['save', String, '저장수'], vol: ['volume', fmt, '월 검색량'], total: ['total', fmt, '업체수'] };
+const XW = { visit: '72px', blog: '72px', save: '68px', vol: '68px', total: '58px' };
+const XCOLS = Object.fromEntries(Object.entries(XF).map(([k, v]) => [k, [v[2], XW[k]]]));
+const COLX = ['diff', 'visit', 'blog', 'save', 'vol', 'total'];
+const allCols = () => S.menu.extra ? { ...COLS, ...XCOLS } : COLS;
+const cols = () => Object.keys(allCols()).filter(c => getM('cols', S.menu.extra ? COLX : COL0).includes(c));
+// 그 칸의 가장 최근 값과 읽은 날. 5위 밖인 날은 리뷰수를 못 읽어 비므로 그 전에 읽은 값을 쓴다
+const xv = (r, k) => { for (let i = D.length - 1; i >= 0; i--) { const v = r.ex?.[D[i]]?.[XF[k][0]]; if (v != null) return [v, D[i]]; } return null; };
+const xt = (r, d) => Object.keys(XF).map(k => { const v = r.ex?.[d]?.[XF[k][0]]; return v == null ? '' : `${XF[k][2]} ${XF[k][1](v)}`; }).filter(Boolean).join(' · ');
+// 비어 있는 칸의 글자. 월 검색량은 검색광고 키가 있어야 채워지므로 키가 없을 때만 '키 필요', 키가 있는데 비었으면 값이 없는 것('-')
+const KEYHINT = '순위판 폴더의 검색광고_키.txt에 검색광고 API 키 세 칸을 적으면 채워집니다';
+const none = k => k === 'vol' && !S.check.volume ? '키 필요' : '-';
+// 칸 이름 · 값 · (오늘 값이 아니면) 읽은 날
+const xrows = r => Object.keys(XF).map(k => { const v = xv(r, k); return [XF[k][2], v ? XF[k][1](v[0]) : none(k), v && v[1] !== S.today ? md(v[1]) : '']; });
+const xm = r => { const t = xrows(r).filter(([, v]) => v !== '-' && v !== '키 필요').map(([t, v]) => `${t} ${E(v)}`).join(' · '); return t ? `<span class="xm">${t}</span>` : ''; };
+const xcell = (r, d) => Object.keys(XF).map(k => { const v = r.ex?.[d]?.[XF[k][0]]; return `<td class="x">${v == null ? '-' : E(XF[k][1](v))}</td>`; }).join('');
 
 // ── 조각 ──
 const bl = s => { const i = s.lastIndexOf(' '), k = i > 0 ? i : Math.ceil(s.length / 2); return `<i class="blur" style="font-style:normal">${E(s.slice(0, k))}</i>${E(s.slice(k))}`; };
@@ -56,32 +74,33 @@ const cell = { diff: r => `<div class="df ${r.d[0]}">${r.d[1]}</div>`, flow: r =
   best: r => `<div class="bs hide-m">${r.b ? `${r.b[0]}위<small>${md(r.b[1])}</small>` : ''}</div>`,
   first: r => `<div class="bs hide-m">${r.first ? `${r.first[1]}위<small>${md(r.first[0])}</small>` : ''}</div>`,
   reg: r => `<div class="bs hide-m">${md(r.created)}</div>` };
+Object.keys(XF).forEach(k => cell[k] = r => { const v = xv(r, k); return `<div class="bs hide-m">${v ? E(XF[k][1](v[0])) + (v[1] === S.today ? '' : `<small>${md(v[1])}</small>`) : `<small${none(k) === '키 필요' ? ` title="${KEYHINT}"` : ''}>${none(k)}</small>`}</div>`; });
 
 const basic = a => {
-  const c = cols(), g = `--g:30px 84px ${c.includes('diff') ? COLS.diff[1] : '0px'} minmax(0,1fr) ${c.filter(x => x !== 'diff').map(x => COLS[x][1]).join(' ')} 56px`;
-  const rest = c.filter(x => x !== 'diff');
-  return `<div class="cols hd" style="${g}"><input type="checkbox" data-ch="all" aria-label="전체선택" ${a.length && a.every(r => L.sel.has(r.id)) ? 'checked' : ''}><span>순위</span><span>${c.includes('diff') ? '어제보다' : ''}</span><span>${E(S.menu.kw)}</span>${rest.map(x => `<span class="${x === 'flow' ? '' : 'hide-m'}">${COLS[x][0]}</span>`).join('')}<span></span></div>
-<ul class="list">${a.map(r => { const [hm, hc] = (r.hi || '').split(':'); return `<li class="row" data-hi="${hm || ''}" style="${hc && HI[hc] ? `--hi:${HI[hc][0]}` : ''}"><div class="cols" style="${g}">
+  const c = cols(), A = allCols(), g = `--g:30px 84px ${c.includes('diff') ? COLS.diff[1] : '0px'} minmax(0,1fr) ${c.filter(x => x !== 'diff').map(x => A[x][1]).join(' ')} 56px`;
+  const rest = c.filter(x => x !== 'diff'), nf = c.includes('flow') ? '' : ' nf';  // nf: 흐름선 칸이 없으면 좁은 화면에서 칸 수를 하나 줄인다
+  return `<div class="cols hd${nf}" style="${g}"><input type="checkbox" data-ch="all" aria-label="전체선택" ${a.length && a.every(r => L.sel.has(r.id)) ? 'checked' : ''}><span>순위</span><span>${c.includes('diff') ? '어제보다' : ''}</span><span>${E(S.menu.kw)}</span>${rest.map(x => `<span class="${x === 'flow' ? '' : 'hide-m'}">${A[x][0]}</span>`).join('')}<span></span></div>
+<ul class="list">${a.map(r => { const [hm, hc] = (r.hi || '').split(':'); return `<li class="row" data-hi="${hm || ''}" style="${hc && HI[hc] ? `--hi:${HI[hc][0]}` : ''}"><div class="cols${nf}" style="${g}">
 <input type="checkbox" data-ch="ck" data-id="${r.id}" ${L.sel.has(r.id) ? 'checked' : ''} aria-label="${E(r.kw)} 선택">${rk(r)}${c.includes('diff') ? cell.diff(r) : '<span></span>'}
-<div class="kw"><strong>${KW(r)}</strong>${UR(r)}${r.memo ? `<span class="memo">${E(r.memo)}</span>` : ''}<span class="dfm df ${r.d[0]}">${r.d[1]}</span></div>
+<div class="kw"><strong>${KW(r)}</strong>${UR(r)}${S.menu.extra ? xm(r) : ''}${r.memo ? `<span class="memo">${E(r.memo)}</span>` : ''}<span class="dfm df ${r.d[0]}">${r.d[1]}</span></div>
 ${rest.map(x => cell[x](r)).join('')}
 <div class="act">${L.order ? `<span class="mv"><button data-on="mv" data-id="${r.id}" data-by="-1" aria-label="위로">↑</button><button data-on="mv" data-id="${r.id}" data-by="1" aria-label="아래로">↓</button></span>` : `<button data-on="open" data-id="${r.id}" aria-expanded="${L.open.has(r.id)}">${L.open.has(r.id) ? '접기' : '자세히'}</button>`}</div></div>
 ${L.open.has(r.id) ? detail(r) : ''}</li>`; }).join('')}</ul>`;
 };
 const detail = r => {
   const n = L.more[r.id] || 30;
-  return `<div class="ex"><div class="days">${Array.from({ length: n }, (_, k) => { const i = N - 1 - k, v = r.h[i]; return `<button class="${v && v <= 3 ? 't' : v ? '' : 'z'}" data-on="write" data-id="${r.id}" data-day="${D[i]}">${md(D[i])}<b>${v === undefined ? '-' : v === 0 ? '순위 밖' : v}</b></button>`; }).join('')}</div>
+  return `<div class="ex"><div class="days">${Array.from({ length: n }, (_, k) => { const i = N - 1 - k, v = r.h[i], t = S.menu.extra ? xt(r, D[i]) : ''; return `<button class="${v && v <= 3 ? 't' : v ? '' : 'z'}" data-on="write" data-id="${r.id}" data-day="${D[i]}"${t ? ` title="${E(t)}"` : ''}>${md(D[i])}<b>${v === undefined ? '-' : v === 0 ? '순위 밖' : v}</b></button>`; }).join('')}</div>
 <div class="exb">${n < N ? `<button data-on="more" data-id="${r.id}">이전 30일 더보기</button>` : ''}${S.check.can.includes(S.menu.id) ? `<button data-on="re" data-id="${r.id}">재검색</button>` : ''}<button data-on="fix" data-id="${r.id}">수정</button><button data-on="memo" data-id="${r.id}">메모와 강조</button><button data-on="rep" data-id="${r.id}">${inRep(r.id) ? '보고서에서 빼기' : '보고서에 담기'}</button><button class="del" data-on="del" data-id="${r.id}">삭제</button></div></div>`;
 };
-const cards = a => `<div class="cards">${a.map(r => `<article class="card ${r.v && r.v <= 3 ? 'best' : ''}"><div class="r">${r.v ? `<span class="num">${r.v}</span>` : `<span class="gone">${r.v === 0 ? '안 보임' : '아직'}</span>`}<span class="df ${r.d[0]}">${r.d[1]}</span></div><div class="kw"><strong>${KW(r)}</strong>${UR(r)}</div>${r.b ? spark(r.h.slice(-30), r.kw, r.id) : ''}<div>&nbsp;</div><input type="checkbox" data-ch="ck" data-id="${r.id}" ${L.sel.has(r.id) ? 'checked' : ''} aria-label="${E(r.kw)} 선택"></article>`).join('')}</div>`;
-const lists = a => `<div class="scroll"><table><thead><tr><th>${E(S.menu.kw)}</th><th>${E(S.menu.url)}</th><th>날짜</th><th>순위</th><th>오르내림</th></tr></thead><tbody>${a.map(r => Array.from({ length: 7 }, (_, k) => { const i = N - 1 - k, v = r.h[i], p = r.h[i - 1], d = v && p ? p - v : 0; return `<tr class="${k ? '' : 'first'}"><td>${k ? '' : `<b>${KW(r)}</b>`}</td><td>${k ? '' : UR(r)}</td><td>${md(D[i])}</td><td class="n">${v === undefined ? '-' : v === 0 ? '순위 밖' : v + '위'}</td><td class="df ${d > 0 ? 'up' : d < 0 ? 'down' : 'same'}">${d > 0 ? '▲ ' + d : d < 0 ? '▼ ' + -d : ''}</td></tr>`; }).join('')).join('')}</tbody></table></div>`;
+const cards = a => `<div class="cards">${a.map(r => `<article class="card ${r.v && r.v <= 3 ? 'best' : ''}"><div class="r">${r.v ? `<span class="num">${r.v}</span>` : `<span class="gone">${r.v === 0 ? '안 보임' : '아직'}</span>`}<span class="df ${r.d[0]}">${r.d[1]}</span></div><div class="kw"><strong>${KW(r)}</strong>${UR(r)}</div>${r.b ? spark(r.h.slice(-30), r.kw, r.id) : ''}${S.menu.extra ? `<dl class="xs">${xrows(r).map(([t, v, d]) => `<div><dt>${t}</dt><dd>${E(v)}${d ? `<small>${d}</small>` : ''}</dd></div>`).join('')}</dl>` : ''}<div>&nbsp;</div><input type="checkbox" data-ch="ck" data-id="${r.id}" ${L.sel.has(r.id) ? 'checked' : ''} aria-label="${E(r.kw)} 선택"></article>`).join('')}</div>`;
+const lists = a => `<div class="scroll"><table><thead><tr><th>${E(S.menu.kw)}</th><th>${E(S.menu.url)}</th><th>날짜</th><th>순위</th><th>오르내림</th>${S.menu.extra ? Object.values(XF).map(x => `<th>${x[2]}</th>`).join('') : ''}</tr></thead><tbody>${a.map(r => Array.from({ length: 7 }, (_, k) => { const i = N - 1 - k, v = r.h[i], p = r.h[i - 1], d = v && p ? p - v : 0; return `<tr class="${k ? '' : 'first'}"><td>${k ? '' : `<b>${KW(r)}</b>`}</td><td>${k ? '' : UR(r)}</td><td>${md(D[i])}</td><td class="n">${v === undefined ? '-' : v === 0 ? '순위 밖' : v + '위'}</td><td class="df ${d > 0 ? 'up' : d < 0 ? 'down' : 'same'}">${d > 0 ? '▲ ' + d : d < 0 ? '▼ ' + -d : ''}</td>${S.menu.extra ? xcell(r, D[i]) : ''}</tr>`; }).join('')).join('')}</tbody></table></div>`;
 const chart = a => {
   const m = a.filter(r => r.b);
   if (!m.length) return '<div class="empty"><b>아직 그릴 순위가 없습니다</b>순위가 이틀치 쌓이면 선이 그려집니다</div>';
   const gain = r => (r.h.slice(-30).find(Boolean) || 0) - (r.v || 99);
   if (!m.some(r => r.id === L.pick)) L.pick = [...m].sort((x, y) => gain(y) - gain(x))[0].id;
   const p = m.find(r => r.id === L.pick), fi = p.h.slice(-30).findIndex(Boolean), f = fi < 0 ? 0 : p.h.slice(-30)[fi];
-  return `<div class="chart"><h2>${KW(p)}, ${f ? `${30 - fi - 1 ? `${30 - fi - 1}일 전 ${f}위에서` : ''}` : ''} ${p.v ? `지금 ${p.v}위` : '지금은 안 보임'}</h2><div class="fig"><svg id="bump" role="img" aria-label="키워드별 30일 순위"></svg></div></div>`;
+  return `<div class="chart"><h2>${KW(p)}, ${f ? `${30 - fi - 1 ? `${30 - fi - 1}일 전 ${f}위에서` : ''}` : ''} ${p.v ? `지금 ${p.v}위` : '지금은 안 보임'}</h2>${S.menu.extra ? `<p class="xl">${xrows(p).map(([t, v]) => `${t} ${E(v)}`).join(' · ')}</p>` : ''}<div class="fig"><svg id="bump" role="img" aria-label="키워드별 30일 순위"></svg></div></div>`;
 };
 const drawBump = () => {
   const s = $('#bump'); if (!s) return;
@@ -142,7 +161,7 @@ export const showRank = async () => {
   const m = S.menu; L = fresh(); rows = []; groups = []; alive = true;
   $('#view').innerHTML = `<section class="field"><div class="wrap"><div class="head"><div><h1>${E(m.name)}</h1><p class="when" id="when"></p></div><div class="tally" id="tally"></div></div>
 <form class="reg" id="reg" autocomplete="off">${m.dev ? '<div class="seg">' + ['PC', '모바일', '둘 다'].map((d, i) => `<button type="button" data-on="dev" data-k="${d}" aria-pressed="${!i}">${d}</button>`).join('') + '</div>' : ''}
-<label>${E(m.kw)}<input id="rkw" placeholder="${m.id === 'auto' ? '예: 수입차' : '예: 수입차 시승'}" maxlength="100"></label><label class="wide">${E(m.url)}<input id="ru" placeholder="${E(m.hint)}" maxlength="500"></label>${m.group ? '<label class="grp">그룹<select id="rg"></select></label>' : ''}<button>등록</button></form>
+<label>${E(m.kw)}<input id="rkw" placeholder="예: ${E(m.eg || '수입차 시승')}" maxlength="100"></label><label class="wide">${E(m.url)}<input id="ru" placeholder="${E(m.hint)}" maxlength="500"></label>${m.group ? '<label class="grp">그룹<select id="rg"></select></label>' : ''}<button>등록</button></form>
 <div class="bulk"><span>${E(m.note)}</span><button data-on="bulk">한꺼번에 등록</button></div></div></section>
 <main class="wrap"><div class="bar"><div class="views" id="views"></div><div class="opts" id="opts"></div><div class="find">
 <select id="rgf" data-ch="range" aria-label="순위 구간">${Object.entries(RANGE).map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select>
@@ -159,7 +178,7 @@ ${m.group ? '<div class="grps" id="grps"></div>' : ''}<div id="out"></div><div c
     if (!kw || !url) { toast(!kw ? `${m.kw}를 적어 주세요` : `${m.url}를 적어 주세요`, 1); return $(!kw ? '#rkw' : '#ru').focus(); }
     const grp = +($('#rg')?.value || 0), items = (m.dev ? (dev === '둘 다' ? ['PC', '모바일'] : [dev]) : ['']).map(d => ({ kw, url, dev: d, grp }));
     const j = await post('add', { menu: m.id, items });
-    if (!j.added) return toast('이미 등록된 키워드입니다', 1);
+    if (!j.added) return toast(j.bad ? '업체 번호를 찾지 못했습니다. 업체 화면 주소창의 주소(m.place.naver.com/…/숫자)나 업체 번호를 적어 주세요' : '이미 등록된 키워드입니다', 1);
     $('#rkw').value = ''; $('#rkw').focus(); L.flt = '전체'; L.page = 0;
     await again(); dispatchEvent(new Event('sunwi:count')); watch();
     toast(j.check.queued ? '등록했습니다. 순위를 확인하고 있습니다' : '등록했습니다');
@@ -205,7 +224,7 @@ on({
     dlg('메모와 강조', `<label>메모<textarea id="dm" rows="3" maxlength="300">${E(r.memo)}</textarea></label><label>강조 모양<select id="dhm"><option value="bg" ${m === 'bg' ? 'selected' : ''}>바탕색</option><option value="bd" ${m === 'bd' ? 'selected' : ''}>테두리</option></select></label><div class="sw" id="sw"><button type="button" class="none" data-c="" aria-pressed="${!c}">강조 안 함</button>${Object.entries(HI).map(([k, [x, t]]) => `<button type="button" data-c="${k}" style="--hi:${x}" aria-label="${t}" aria-pressed="${k === c}"></button>`).join('')}</div>`, async () => { await post('edit', { ids: [r.id], set: { memo: $('#dm').value, hi: c ? $('#dhm').value + ':' + c : '' } }); again(); });
     $('#sw').onclick = e => { const x = e.target.closest('[data-c]'); if (!x) return; c = x.dataset.c; $$('#sw button').forEach(y => y.setAttribute('aria-pressed', y === x)); };
   },
-  cols: () => dlg('표시 항목', `<p>${E(S.menu.name)} 기본형에 보일 칸입니다</p>` + Object.entries(COLS).map(([k, [t]]) => `<label class="ckl"><input type="checkbox" value="${k}" ${cols().includes(k) ? 'checked' : ''}>${t}</label>`).join(''), d => { uiM('cols', $$('input:checked', d).map(i => i.value)); draw(); }),
+  cols: () => dlg('표시 항목', `<p>${E(S.menu.name)} 기본형에 보일 칸입니다</p>` + Object.entries(allCols()).map(([k, [t]]) => `<label class="ckl"><input type="checkbox" value="${k}" ${cols().includes(k) ? 'checked' : ''}>${t}</label>`).join(''), d => { uiM('cols', $$('input:checked', d).map(i => i.value)); draw(); }),
   newgrp: () => { dlg('새 그룹', '<label>그룹 이름<input id="gn" maxlength="30"></label>', async () => { const j = await post('group', { do: 'add', menu: S.menu.id, name: $('#gn').value }); L.grp = String(j.id); again(); }, '만들기'); $('#gn').focus(); },
   bulk: () => {
     dlg('한꺼번에 등록', `<p>엑셀에서 두 칸을 복사해 붙여 넣으세요. 한 줄에 하나씩, ${E(S.menu.kw)} 다음에 탭이나 쉼표, 그다음 ${E(S.menu.url)}입니다</p><label>붙여 넣기<textarea id="bt" rows="7" placeholder="수입차 시승	hanbit.example"></textarea></label><label>엑셀 파일로 등록 (<a href="/file/template?menu=${S.menu.id}">빈 양식 받기</a>)<input type="file" id="bf" accept=".xlsx"></label>`, async () => {
@@ -214,7 +233,7 @@ on({
       const grp = +(L.grp === 'all' ? 0 : L.grp);
       const j = f ? await up('import', { menu: S.menu.id }, f) : await post('add', { menu: S.menu.id, items: t.split('\n').map(x => { const i = x.search(/[\t,]/); return i < 0 ? { kw: x, url: '' } : { kw: x.slice(0, i), url: x.slice(i + 1), grp }; }) });
       await again(); dispatchEvent(new Event('sunwi:count')); watch();
-      toast(`${j.added}개 등록했습니다${j.same ? `, 이미 있는 것 ${j.same}개` : ''}${j.empty ? `, 빠진 칸이 있어 건너뛴 것 ${j.empty}개` : ''}`, !j.added);
+      toast(`${j.added}개 등록했습니다${j.same ? `, 이미 있는 것 ${j.same}개` : ''}${j.empty ? `, 빠진 칸이 있어 건너뛴 것 ${j.empty}개` : ''}${j.bad ? `, 업체 번호를 못 찾아 건너뛴 것 ${j.bad}개` : ''}`, !j.added);
     }, '등록');
   },
   soff: () => { L.sel.clear(); draw(); },
